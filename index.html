@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plateforme universitaire SOA — démonstration</title>
+<style>
+:root{--paper:#edf1ee;--card:#fbfcfb;--ink:#15232b;--mute:#566670;--line:#c8d2cc;--blue:#2346c8;--ok:#1c7a4b;--bad:#b3261e;--warn:#9a5b06}
+@media(prefers-color-scheme:dark){:root{--paper:#10181c;--card:#172228;--ink:#e6eeea;--mute:#93a5ae;--line:#2b3b43;--blue:#8aa4ff;--ok:#5fd199;--bad:#ff8b80;--warn:#f0b35a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,Segoe UI,sans-serif}
+h1,h2,h3{font-family:Georgia,"Iowan Old Style",serif;font-weight:700;line-height:1.2;margin:0}
+h1{font-size:1.6rem}h2{font-size:1.2rem;margin-bottom:.6rem}h3{font-size:1rem}
+header{padding:1rem 1.2rem;border-bottom:1px solid var(--line);display:grid;gap:.8rem}
+header p{margin:.2rem 0 0;color:var(--mute);max-width:70ch}
+#session{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end}
+main{display:grid;grid-template-columns:minmax(220px,17rem) 1fr;gap:1rem;padding:1rem 1.2rem;max-width:1200px;margin:auto}
+@media(max-width:800px){main{grid-template-columns:1fr}aside{order:2}}
+aside,#panel{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1rem}
+.svc{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.45rem 0;border-top:1px solid var(--line)}
+.svc small{color:var(--mute);display:block}
+.dot{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;margin-right:.4rem;background:var(--ok)}
+.down .dot{background:var(--bad)}
+nav{display:flex;flex-wrap:wrap;gap:.3rem;margin-bottom:1rem;border-bottom:1px solid var(--line)}
+nav button{border:0;border-bottom:3px solid transparent;background:none;color:var(--mute);padding:.5rem .7rem;font:inherit;cursor:pointer}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--blue);font-weight:600}
+button,select,input{font:inherit;color:inherit}
+button.b{background:var(--blue);color:#fff;border:0;border-radius:4px;padding:.5rem .9rem;cursor:pointer}
+@media(prefers-color-scheme:dark){button.b{color:#10181c}}
+button.g{background:none;border:1px solid var(--line);border-radius:4px;padding:.3rem .6rem;cursor:pointer}
+select,input{background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:.4rem .5rem;min-width:0}
+label{display:grid;gap:.2rem;font-size:.9rem;color:var(--mute)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+form,.row{display:flex;flex-wrap:wrap;gap:.7rem;align-items:end;margin-bottom:1rem}
+.res{margin:.6rem 0;padding:.5rem .7rem;border-left:4px solid var(--ok);background:var(--paper)}
+.res.bad{border-color:var(--bad)}
+.st{display:inline-block;padding:0 .4rem;border-radius:3px;font:600 .8rem ui-monospace,Consolas,monospace;border:1px solid currentColor}
+.st.ok{color:var(--ok)}.st.warn{color:var(--warn)}.st.bad{color:var(--bad)}
+ol.tr{margin:.4rem 0 1rem;padding-left:1.2rem}
+ol.tr li{margin:.15rem 0}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:.35rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
+pre{background:var(--paper);border:1px solid var(--line);padding:.7rem;overflow:auto;font:.8rem/1.4 ui-monospace,Consolas,monospace;margin:.3rem 0 1rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:1rem}@media(max-width:800px){.two{grid-template-columns:1fr}}
+.mut{color:var(--mute)}
+footer{padding:1rem 1.2rem;text-align:center;color:var(--mute);font-size:.85rem}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Plateforme de services numériques universitaires</h1>
+    <p>Démonstration d'une architecture orientée service : six services indépendants, une API Gateway, un courtier de messages et un processus d'inscription orchestré. Tout s'exécute dans votre navigateur, chaque service garde sa propre base.</p>
+  </div>
+  <div id="session"></div>
+</header>
+<main>
+  <aside aria-label="Services">
+    <h2>Services</h2>
+    <p class="mut" style="margin-top:0">Mettez un service en panne pour voir la plateforme réagir.</p>
+    <div id="svc"></div>
+    <p><button class="g" onclick="resetAll()">Réinitialiser les données</button></p>
+  </aside>
+  <section id="panel">
+    <nav role="tablist" id="tabs"></nav>
+    <div id="view" aria-live="polite"></div>
+  </section>
+</main>
+<footer>Simulation pédagogique : les services, jetons et paiements sont fictifs. Aucune donnée ne quitte votre navigateur.</footer>
+<script>
+const $=s=>document.querySelector(s),j=a=>a.join(''),id=()=>Math.random().toString(36).slice(2,9),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SEED={
+ auth:{users:[{u:'admin',p:'admin123',r:'ADMIN'},{u:'scolarite',p:'demo1234',r:'REGISTRAR'},{u:'prof',p:'demo1234',r:'TEACHER'},{u:'finance',p:'demo1234',r:'FINANCE'},{u:'ministere',p:'demo1234',r:'PARTNER'},{u:'aicha',p:'demo1234',r:'STUDENT',email:'aicha@etu.univ.cm'},{u:'ibrahim',p:'demo1234',r:'STUDENT',email:'ibrahim@etu.univ.cm'}]},
+ students:{list:[{id:'S1',uid:'aicha',mat:'FS2026-00001',nom:'Aïcha Mahamat',email:'aicha@etu.univ.cm'},{id:'S2',uid:'ibrahim',mat:'FS2026-00002',nom:'Ibrahim Oumarou',email:'ibrahim@etu.univ.cm'}],programs:[{code:'LIC-INFO-L3',name:'Licence 3 Informatique',fee:50000},{code:'LIC-MATH-L3',name:'Licence 3 Mathématiques',fee:50000},{code:'MAS-INFO-M1',name:'Master 1 Informatique',fee:150000}],enr:[]},
+ payments:{list:[]},
+ grades:{courses:[{code:'INF301',name:'Génie logiciel',cr:4},{code:'INF302',name:'Bases de données',cr:4},{code:'INF303',name:'Architecture SOA',cr:2}],list:[]},
+ orch:{procs:[],outbox:[]},
+ notif:{list:[]}};
+const db={};for(const k in SEED){try{db[k]=JSON.parse(localStorage.getItem('soa.'+k))||structuredClone(SEED[k])}catch{db[k]=structuredClone(SEED[k])}}
+const persist=()=>{for(const k in db)localStorage.setItem('soa.'+k,JSON.stringify(db[k]))};
+const state={up:{auth:1,students:1,payments:1,grades:1,orch:1,notif:1,broker:1},token:sessionStorage.getItem('soa.token'),log:[],bus:[],hits:[],tab:'ins'};
+const NAMES={auth:['Authentification','comptes, jetons'],students:['Étudiants','dossiers, inscriptions'],payments:['Paiement','Mobile Money, virement'],grades:['Notes','notes, relevé REST + SOAP'],orch:['Orchestrateur','processus d\'inscription'],notif:['Notification','e-mails asynchrones'],broker:['Courtier RabbitMQ','file d\'événements']};
+
+/* ---- jetons JWT simulés (signature par empreinte, pas de sécurité réelle) ---- */
+const hash=s=>{let x=2166136261;for(const c of s+'demo-secret'){x^=c.charCodeAt(0);x=Math.imul(x,16777619)}return(x>>>0).toString(36)};
+const sign=(p,ttl=900)=>{const a=btoa('{"alg":"HS256","typ":"JWT"}')+'.'+btoa(JSON.stringify({...p,exp:Date.now()/1000+ttl}));return a+'.'+hash(a)};
+const verify=t=>{const[h1,p,s]=(t||'').split('.');if(!s||hash(h1+'.'+p)!==s)return null;try{const c=JSON.parse(atob(p));return c.exp>Date.now()/1000?c:'expired'}catch{return null}};
+const svcTok=n=>sign({sub:n,role:'SERVICE'},60);
+const ok=(b,s=200)=>({status:s,body:b}),err=(s,m)=>({status:s,body:{error:m}});
+
+/* ---- contrats : qui a le droit d'appeler quoi (public / tout utilisateur connecté / liste de rôles) ---- */
+const STAFF=['ADMIN','REGISTRAR','TEACHER','FINANCE','SERVICE'];
+const ACL={'auth.login':'public','students.me':['STUDENT'],'students.get':['STUDENT',...STAFF],'students.list':STAFF,'students.enroll':['SERVICE'],'students.confirm':['SERVICE'],'students.cancel':['SERVICE'],
+ 'payments.pay':['SERVICE'],'payments.list':['ADMIN','FINANCE'],'grades.record':['TEACHER','ADMIN'],'grades.transcript':['ADMIN','REGISTRAR','PARTNER','STUDENT'],
+ 'orch.register':['STUDENT','ADMIN','REGISTRAR'],'orch.retry':['STUDENT','ADMIN','REGISTRAR'],'orch.list':['STUDENT','ADMIN','REGISTRAR'],'notif.list':['ADMIN','REGISTRAR','STUDENT']};
+
+/* ---- API Gateway : jeton, rôle, limite de débit, disponibilité du service, journal ---- */
+async function call(svc,op,args={},tok=state.token,internal=0){
+ const t0=performance.now(),acl=ACL[svc+'.'+op],now=Date.now();let r,c=null;
+ state.hits=state.hits.filter(t=>now-t<10000);if(!internal)state.hits.push(now);
+ if(!internal&&state.hits.length>40)r=err(429,'Trop de requêtes : réessayez dans quelques secondes');
+ else if(!state.up[svc])r=err(503,'Service « '+NAMES[svc][0]+' » indisponible');
+ else{
+  if(acl!=='public'){c=verify(tok);if(!c)r=err(401,'Jeton absent ou invalide');else if(c==='expired')r=err(401,'Jeton expiré');else if(acl&&!acl.includes(c.role))r=err(403,'Le rôle '+c.role+' n\'a pas accès à cette opération')}
+  if(!r){await sleep(50);r=await impl[svc][op]({...c,tok},args)}}
+ state.log.unshift({t:new Date().toLocaleTimeString('fr-FR'),from:internal?'service':'client',to:svc+'.'+op,s:r.status,ms:Math.round(performance.now()-t0)});state.log.length=Math.min(state.log.length,60);persist();return r}
+
+const impl={
+ auth:{login:(c,{u,p})=>{const x=db.auth.users.find(v=>v.u===u&&v.p===p);return x?ok({token:sign({sub:x.u,role:x.r,email:x.email})}):err(401,'Identifiants incorrects')}},
+ students:{
+  me:c=>{const s=db.students.list.find(s=>s.uid===c.sub);return s?ok(s):err(404,'Aucun dossier étudiant pour ce compte')},
+  get:(c,{sid})=>{const s=db.students.list.find(x=>x.id===sid);if(!s)return err(404,'Étudiant introuvable');return c.role==='STUDENT'&&s.uid!==c.sub?err(403,'Dossier d\'un autre étudiant'):ok(s)},
+  list:()=>ok(db.students.list),
+  programs:()=>ok(db.students.programs),
+  enroll:(c,{sid,program,year})=>{const pr=db.students.programs.find(x=>x.code===program);if(!db.students.list.find(x=>x.id===sid))return err(404,'Étudiant introuvable');if(!pr)return err(404,'Filière introuvable');
+   if(db.students.enr.some(e=>e.sid===sid&&e.year===year&&e.status!=='CANCELLED'))return err(409,'Déjà inscrit pour '+year);
+   const e={id:id(),sid,program,year,amount:pr.fee,status:'PENDING_PAYMENT'};db.students.enr.push(e);return ok(e,201)},
+  confirm:(c,{eid,pay})=>{const e=db.students.enr.find(x=>x.id===eid);if(!e)return err(404,'Inscription introuvable');if(e.status==='PENDING_PAYMENT'){e.status='CONFIRMED';e.pay=pay}return ok(e)},
+  cancel:(c,{eid})=>{const e=db.students.enr.find(x=>x.id===eid);if(!e)return err(404,'Inscription introuvable');if(e.status==='PENDING_PAYMENT')e.status='CANCELLED';return ok(e)}},
+ payments:{
+  pay:(c,a)=>{let p=db.payments.list.find(x=>x.key===a.key);if(p)return ok(p);const bad=a.phone&&a.phone.endsWith('0000');
+   p={id:id(),key:a.key,enr:a.enr,amount:a.amount,method:a.method,status:bad?'FAILED':'SUCCEEDED',reason:bad?'SOLDE INSUFFISANT':null,ref:bad?null:'SIM-'+id().toUpperCase()};db.payments.list.push(p);return ok(p,201)},
+  list:()=>ok(db.payments.list)},
+ grades:{
+  record:async(c,{sid,code,year,score})=>{const sc=+score;if(!(sc>=0&&sc<=20))return err(422,'La note doit être comprise entre 0 et 20');
+   const s=await call('students','get',{sid},svcTok('grades'),1);if(s.status!==200)return s;
+   let g=db.grades.list.find(x=>x.sid===sid&&x.code===code&&x.year===year);g?g.score=sc:db.grades.list.push({sid,code,year,score:sc});return ok({sid,code,year,score:sc})},
+  transcript:async(c,{sid,year})=>{const s=await call('students','get',{sid},c.role==='STUDENT'?c.tok:svcTok('grades'),1);if(s.status!==200)return s;
+   const rows=db.grades.list.filter(g=>g.sid===sid&&g.year===year).map(g=>({...db.grades.courses.find(x=>x.code===g.code),score:g.score}));
+   const cr=rows.reduce((a,r)=>a+r.cr,0),avg=cr?rows.reduce((a,r)=>a+r.score*r.cr,0)/cr:0;
+   return ok({student:s.body,year,courses:rows,credits:cr,average:+avg.toFixed(2),decision:!cr?'AUCUNE NOTE':avg>=10?'ADMIS':'AJOURNE'})}},
+ notif:{list:c=>ok(c.role==='STUDENT'?db.notif.list.filter(n=>n.to===c.email):db.notif.list)},
+ orch:{
+  register:async(c,a)=>{let sid=a.sid;if(c.role==='STUDENT'){const m=await call('students','me',{},c.tok,1);if(m.status!==200)return m;sid=m.body.id}
+   if(!sid||!a.program||!/^\d{4}-\d{4}$/.test(a.year||''))return err(422,'Étudiant, filière et année (ex. 2026-2027) obligatoires');
+   if(a.method!=='BANK'&&!/^6\d{8}$/.test(a.phone||''))return err(422,'Numéro Mobile Money invalide : 9 chiffres commençant par 6');
+   const p={id:id(),sid,program:a.program,year:a.year,method:a.method,phone:a.phone,status:'IN_PROGRESS',steps:[],by:c.sub};db.orch.procs.unshift(p);return run(p)},
+  retry:(c,{pid})=>{const p=db.orch.procs.find(x=>x.id===pid);if(!p||p.status!=='PENDING_RETRY')return err(409,'Reprise impossible pour ce processus');p.status='IN_PROGRESS';return run(p)},
+  list:c=>ok(db.orch.procs.filter(p=>c.role!=='STUDENT'||p.by===c.sub))}};
+
+/* ---- orchestration : inscription -> paiement -> confirmation -> notification ---- */
+async function run(p){
+ const step=(n,s,d)=>p.steps.push({n,s,d}),fin=s=>{persist();return{status:s,body:p}};
+ const retry=async f=>{for(let i=0;i<3;i++){const r=await f();if(r.status!==503)return r;await sleep(300*(i+1))}return err(503,'indisponible')};
+ const wait=(n,d)=>{step(n,'en attente',d);p.status='PENDING_RETRY';return fin(202)};
+ if(!p.enr){const r=await retry(()=>call('students','enroll',{sid:p.sid,program:p.program,year:p.year},svcTok('orchestrateur'),1));
+  if(r.status===503)return wait('Inscription','service Étudiants injoignable après 3 essais');
+  if(r.status!==201){step('Inscription','refusée',r.body.error);p.status='FAILED';return fin(r.status)}
+  p.enr=r.body.id;p.amount=r.body.amount;step('Inscription','ok',p.amount+' XAF à payer')}
+ if(!p.pay){const r=await retry(()=>call('payments','pay',{key:p.id,enr:p.enr,amount:p.amount,method:p.method,phone:p.phone},svcTok('orchestrateur'),1));
+  if(r.status===503)return wait('Paiement','service Paiement injoignable après 3 essais');
+  if(r.body.status==='FAILED'){step('Paiement','refusé',r.body.reason);await call('students','cancel',{eid:p.enr},svcTok('orchestrateur'),1);step('Compensation','ok','inscription annulée');p.status='FAILED';emit(p,'payment_failed',r.body.reason);return fin(402)}
+  p.pay=r.body.id;p.ref=r.body.ref;step('Paiement','ok','référence '+p.ref)}
+ const r=await retry(()=>call('students','confirm',{eid:p.enr,pay:p.pay},svcTok('orchestrateur'),1));
+ if(r.status===503)return wait('Confirmation','service Étudiants injoignable (le paiement n\'est pas rejoué)');
+ step('Confirmation','ok');p.status='COMPLETED';emit(p,'confirmed');step('Notification','en file','envoyée en asynchrone');return fin(201)}
+function emit(p,type,reason){db.orch.outbox.push({id:id(),type,p:{sid:p.sid,program:p.program,year:p.year,amount:p.amount,ref:p.ref,reason},sent:0});persist();flush()}
+function flush(){if(!state.up.broker)return;for(const e of db.orch.outbox.filter(x=>!x.sent)){e.sent=1;state.bus.push({...e,done:0})}persist()}
+async function consume(){if(!state.up.notif)return;for(const m of state.bus.filter(x=>!x.done)){m.done=1;
+  if(db.notif.list.some(n=>n.ev===m.id))continue;const s=db.students.list.find(x=>x.id===m.p.sid);if(!s)continue;
+  const okk=m.type==='confirmed';db.notif.list.unshift({ev:m.id,to:s.email,subject:okk?'Inscription '+m.p.year+' confirmée':'Échec du paiement de votre inscription',
+   body:okk?`Bonjour ${s.nom}, votre inscription en ${m.p.program} est confirmée (${m.p.amount} XAF, réf. ${m.p.ref}).`:`Bonjour ${s.nom}, le paiement a été refusé (${m.p.reason}). Aucune inscription n'a été validée.`});persist();if(state.tab==='notif'||state.tab==='log')view()}}
+setInterval(()=>{flush();consume()},1000);
+
+/* ---- interface ---- */
+const who=()=>{const c=verify(state.token);return c&&c!=='expired'?c:null};
+const chip=r=>`<span class="st ${r.status<300?'ok':r.status<500?'warn':'bad'}">${r.status}</span>`;
+const res=r=>`<p class="res ${r.status<300?'':'bad'}" role="status">${chip(r)} ${esc(r.body.error||'Opération réussie')}</p>`;
+const need='<p class="mut">Connectez-vous pour utiliser cette page. Chaque rôle voit des opérations différentes.</p>';
+const trace=p=>`<ol class="tr">${j(p.steps.map(s=>`<li><b>${esc(s.n)}</b> : ${esc(s.s)}${s.d?' <span class="mut">— '+esc(s.d)+'</span>':''}</li>`))}</ol>`+(p.status==='PENDING_RETRY'?`<button class="b" onclick="retryReg('${p.id}')">Reprendre le processus</button>`:'');
+const st=s=>`<span class="st ${s==='COMPLETED'||s==='CONFIRMED'||s==='SUCCEEDED'?'ok':s==='FAILED'||s==='CANCELLED'?'bad':'warn'}">${s}</span>`;
+
+function head(){const c=who();$('#session').innerHTML=c?`<span>Connecté : <b>${esc(c.sub)}</b> <span class="st ok">${c.role}</span></span><button class="g" onclick="tamper()">Falsifier le jeton</button><button class="g" onclick="logout()">Se déconnecter</button>`
+ :`<form class="row" style="margin:0" onsubmit="event.preventDefault();login()"><label>Compte<select id="lu" onchange="$('#lp').value=this.value==='admin'?'admin123':'demo1234'">${j(db.auth.users.map(u=>`<option${u.u==='aicha'?' selected':''}>${u.u}</option>`))}</select></label><label>Mot de passe<input id="lp" type="password" value="demo1234" autocomplete="off"></label><button class="b">Se connecter</button><span id="lmsg" role="alert"></span></form><span class="mut">Comptes : ${j(db.auth.users.map(u=>u.u+' ('+u.r+')')).replace(/\)(?=\w)/g,'), ')}</span>`;
+ $('#svc').innerHTML=j(Object.keys(NAMES).map(k=>`<div class="svc ${state.up[k]?'':'down'}"><span><span class="dot"></span><b>${NAMES[k][0]}</b><small>${NAMES[k][1]}</small></span><button class="g" onclick="toggle('${k}')">${state.up[k]?'Arrêter':'Relancer'}</button></div>`));
+ $('#tabs').innerHTML=j(Object.entries({ins:'Inscription',notes:'Notes et relevé',notif:'Notifications',pay:'Paiements',log:'Journal'}).map(([k,v])=>`<button role="tab" aria-selected="${state.tab===k}" onclick="state.tab='${k}';view()">${v}</button>`))}
+async function login(){const r=await call('auth','login',{u:$('#lu').value,p:$('#lp').value});
+ if(r.status!==200){$('#lmsg').innerHTML=chip(r)+' '+esc(r.body.error);return}
+ state.token=r.body.token;sessionStorage.setItem('soa.token',state.token);view()}
+function logout(){state.token=null;sessionStorage.removeItem('soa.token');view()}
+function tamper(){state.token=state.token.slice(0,-1)+(state.token.slice(-1)==='a'?'b':'a');view()}
+function toggle(k){state.up[k]=state.up[k]?0:1;if(k==='broker'&&state.up.broker)flush();view()}
+function resetAll(){if(confirm('Effacer toutes les données de démonstration ?')){localStorage.clear();sessionStorage.clear();location.reload()}}
+
+async function picker(idn){const c=who();if(c.role==='STUDENT'){const m=await call('students','me');return m.status===200?`<input type="hidden" id="${idn}" value="${m.body.id}"><span>Étudiant : <b>${esc(m.body.nom)}</b></span>`:res(m)}
+ const l=await call('students','list');return l.status===200?`<label>Étudiant<select id="${idn}">${j(l.body.map(s=>`<option value="${s.id}">${esc(s.nom)} (${s.id})</option>`))}</select></label>`:`<label>Identifiant étudiant<input id="${idn}" value="S1"></label>`}
+async function vIns(){const c=who(),pr=(await call('students','programs')).body,list=await call('orch','list');
+ return `<h2>Inscription et paiement</h2><form onsubmit="event.preventDefault();reg()">${await picker('r_sid')}
+ <label>Filière<select id="r_pr">${j(pr.map(p=>`<option value="${p.code}">${esc(p.name)} — ${p.fee} XAF</option>`))}</select></label>
+ <label>Année<input id="r_y" value="2026-2027" size="9"></label><label>Paiement<select id="r_m"><option value="MTN_MOMO">MTN MoMo</option><option value="ORANGE_MONEY">Orange Money</option><option value="BANK">Virement</option></select></label>
+ <label>Téléphone<input id="r_ph" value="670000001" size="11"></label><button class="b">Payer et s'inscrire</button></form>
+ <p class="mut">Un numéro finissant par 0000 simule un solde insuffisant. Arrêtez le service Paiement avant de valider pour voir la reprise.</p><div id="out"></div>
+ <h3>Processus enregistrés</h3>${list.status===200?(list.body.length?j(list.body.map(p=>`<div><b>${esc(p.program)} ${esc(p.year)}</b> ${st(p.status)}${trace(p)}</div>`)):'<p class="mut">Aucun processus pour le moment.</p>'):res(list)}`}
+async function reg(){const r=await call('orch','register',{sid:$('#r_sid').value,program:$('#r_pr').value,year:$('#r_y').value.trim(),method:$('#r_m').value,phone:$('#r_ph').value.trim()});await view();$('#out').innerHTML=res(r)}
+async function retryReg(pid){const r=await call('orch','retry',{pid});await view();$('#out').innerHTML=res(r)}
+
+const soapReq=(s,y)=>`<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:t="urn:fs:soa:transcript:v1">\n <soapenv:Body>\n  <t:GetTranscriptRequest>\n   <t:studentId>${esc(s)}</t:studentId>\n   <t:academicYear>${esc(y)}</t:academicYear>\n  </t:GetTranscriptRequest>\n </soapenv:Body>\n</soapenv:Envelope>`;
+const soapRes=r=>r.status===200?`<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:t="urn:fs:soa:transcript:v1">\n <soapenv:Body>\n  <t:GetTranscriptResponse><t:transcript>\n   <t:student><t:matricule>${esc(r.body.student.mat)}</t:matricule><t:lastName>${esc(r.body.student.nom)}</t:lastName></t:student>\n${j(r.body.courses.map(c=>`   <t:course><t:code>${c.code}</t:code><t:credits>${c.cr}</t:credits><t:score>${c.score.toFixed(2)}</t:score></t:course>\n`))}   <t:average>${r.body.average.toFixed(2)}</t:average>\n   <t:decision>${r.body.decision}</t:decision>\n  </t:transcript></t:GetTranscriptResponse>\n </soapenv:Body>\n</soapenv:Envelope>`
+ :`<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">\n <soapenv:Body>\n  <soapenv:Fault>\n   <faultcode>soapenv:${r.status<500?'Client':'Server'}</faultcode>\n   <faultstring>${esc(r.body.error)}</faultstring>\n  </soapenv:Fault>\n </soapenv:Body>\n</soapenv:Envelope>`;
+async function vNotes(){const c=who();let h='<h2>Notes et relevé de notes</h2>';
+ if(['TEACHER','ADMIN'].includes(c.role))h+=`<h3>Saisir une note</h3><form onsubmit="event.preventDefault();rec()">${await picker('g_sid')}<label>Cours<select id="g_c">${j(db.grades.courses.map(x=>`<option value="${x.code}">${x.code} — ${esc(x.name)} (${x.cr} cr.)</option>`))}</select></label><label>Note /20<input id="g_s" type="number" min="0" max="20" step="0.25" value="12" size="5"></label><button class="b">Enregistrer</button></form><div id="gout"></div>`;
+ return h+`<h3>Relevé de notes (service SOAP)</h3><form onsubmit="event.preventDefault();soap()">${await picker('t_sid')}<label>Année<input id="t_y" value="2026-2027" size="9"></label><button class="b">Demander le relevé</button></form><div id="tout" class="mut">Le message SOAP envoyé et la réponse s'affichent ici.</div>`}
+async function rec(){const r=await call('grades','record',{sid:$('#g_sid').value,code:$('#g_c').value,year:'2026-2027',score:$('#g_s').value});$('#gout').innerHTML=res(r)}
+async function soap(){const s=$('#t_sid').value,y=$('#t_y').value.trim(),r=await call('grades','transcript',{sid:s,year:y});
+ $('#tout').innerHTML=`${res(r)}<div class="two"><div><h3>Requête</h3><pre>${esc(soapReq(s,y))}</pre></div><div><h3>Réponse</h3><pre>${esc(soapRes(r))}</pre></div></div>`}
+async function vNotif(){const r=await call('notif','list');return '<h2>Notifications</h2>'+(r.status!==200?res(r):r.body.length?`<table><tr><th>Destinataire</th><th>Message</th></tr>${j(r.body.map(n=>`<tr><td>${esc(n.to)}</td><td><b>${esc(n.subject)}</b><br>${esc(n.body)}</td></tr>`))}</table>`:'<p class="mut">Aucune notification. Terminez une inscription : le message arrive de façon asynchrone.</p>')}
+async function vPay(){const r=await call('payments','list');return '<h2>Paiements</h2>'+(r.status!==200?res(r)+'<p class="mut">Réservé aux rôles ADMIN et FINANCE.</p>':r.body.length?`<table><tr><th>Référence</th><th>Montant</th><th>Mode</th><th>Statut</th></tr>${j(r.body.map(p=>`<tr><td>${esc(p.ref||p.reason)}</td><td>${p.amount} XAF</td><td>${p.method}</td><td>${st(p.status)}</td></tr>`))}</table>`:'<p class="mut">Aucun paiement.</p>')}
+async function vLog(){const out=db.orch.outbox.filter(e=>!e.sent).length;return `<h2>Journal de la plateforme</h2><p>Événements en attente dans l'outbox de l'orchestrateur : <b>${out}</b>. Messages dans le courtier : <b>${state.bus.filter(m=>!m.done).length}</b>.</p>
+ <table><tr><th>Heure</th><th>De</th><th>Opération</th><th>Statut</th><th>ms</th></tr>${j(state.log.slice(0,25).map(l=>`<tr><td>${l.t}</td><td>${l.from}</td><td>${l.to}</td><td>${chip({status:l.s})}</td><td>${l.ms}</td></tr>`))}</table>`}
+async function view(){head();if(!who()){$('#view').innerHTML=need;return}
+ $('#view').innerHTML=await({ins:vIns,notes:vNotes,notif:vNotif,pay:vPay,log:vLog}[state.tab])()}
+view();
+</script>
+</body>
+</html>
